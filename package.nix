@@ -40,4 +40,7 @@ stdenv.mkDerivation (finalAttrs: {
 	hardeningEnable = [
 		"format"
 	];
+	hardeningDisable = [
+		"fortify"
+	];
 })
