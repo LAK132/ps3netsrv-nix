@@ -20,12 +20,14 @@
 		forAllSystems = lib.genAttrs platforms;
 		forAllNixos = lib.getAttrs lib.platforms.linux;
 
+		ps3netsrv-pkg = pkgs: pkgs.callPackage ./package.nix {
+			inherit ps3netsrv-src ps3netsrv-ver;
+		};
+
 		packages = forAllSystems (system:
 			let
 				pkgs = nixpkgs.legacyPackages.${system};
-				ps3netsrv = pkgs.callPackage ./package.nix {
-					inherit ps3netsrv-src ps3netsrv-ver;
-				};
+				ps3netsrv = ps3netsrv-pkg pkgs;
 			in
 			{
 				inherit ps3netsrv;
@@ -46,16 +48,21 @@
 				};
 			});
 
+		overlays.default = final: prev: {
+			ps3netsrv = ps3netsrv-pkg final;
+		};
+
 		nixosModules.default = { config, lib, pkgs, ... }:
 			let
 				cfg = config.services.ps3netsrv;
+				pkg = packages.${pkgs.stdenv.hostPlatform.system}.ps3netsrv;
 			in
 			{
 				options.services.ps3netsrv = {
 					enable = lib.mkEnableOption "ps3netsrv";
 					package = lib.mkOption {
 						type = lib.types.package;
-						default = packages.${pkgs.stdenv.hostPlatform.system}.ps3netsrv;
+						default = pkg;
 						description = "The ps3netsrv package to use";
 					};
 					rootdirectory = lib.mkOption {
@@ -89,15 +96,21 @@
 						description = "Group to run ps3netsrv under";
 					};
 				};
-				config = lib.mkIf cfg.enable {
-					users.users.${cfg.user} = lib.mkIf (cfg.user == "ps3netsrv") {
+
+				config = {
+					nixpkgs.overlays = [ overlays.default ];
+
+					users.users.${cfg.user} = lib.mkIf (cfg.enable && cfg.user == "ps3netsrv") {
 						isSystemUser = true;
 						group = cfg.group;
 					};
-					users.groups.${cfg.group} = lib.mkIf (cfg.group == "ps3netsrv") {};
+
+					users.groups.${cfg.group} = lib.mkIf (cfg.enable && cfg.group == "ps3netsrv") {};
+
 					networking.firewall.allowedTCPPorts =
-						lib.mkIf cfg.openFirewall [ cfg.port ];
-					systemd.services.ps3netsrv = {
+						lib.mkIf (cfg.enable && cfg.openFirewall) [ cfg.port ];
+
+					systemd.services.ps3netsrv = lib.mkIf cfg.enable {
 						description = "ps3netsrv";
 						wantedBy = [ "multi-user.target" ];
 						after = [ "network.target" ];
@@ -120,6 +133,6 @@
 			};
 	in
 	{
-		inherit packages apps nixosModules;
+		inherit packages apps overlays nixosModules;
 	};
 }
