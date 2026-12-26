@@ -23,22 +23,37 @@
 		ps3netsrv-pkg = pkgs: pkgs.callPackage ./package.nix {
 			inherit ps3netsrv-src ps3netsrv-ver;
 		};
+		ps3mkiso-pkg = pkgs: (ps3netsrv-pkg pkgs).overrideAttrs (old:
+		let
+			exe = pkgs.stdenv.hostPlatform.extensions.executable;
+		in
+		{
+			meta.mainProgram = "ps3mkiso";
+			NIX_CFLAGS_COMPILE = (old.NIX_CFLAGS_COMPILE or []) ++ [
+				"-DMAKEISO=1"
+			];
+			postInstall = (old.postInstall or "") + ''
+				mv $out/bin/ps3netsrv${exe} $out/bin/ps3mkiso${exe}
+			'';
+		});
 
 		packages = forAllSystems (system:
 			let
 				pkgs = nixpkgs.legacyPackages.${system};
 				ps3netsrv = ps3netsrv-pkg pkgs;
+				ps3mkiso = ps3mkiso-pkg pkgs;
 			in
 			{
-				inherit ps3netsrv;
+				inherit ps3netsrv ps3mkiso;
 				default = ps3netsrv;
 			});
 
 		apps = forAllSystems (system:
 			let
 				ps3netsrv = packages.${system}.ps3netsrv;
+				ps3mkiso = packages.${system}.ps3mkiso;
 				pkgs = nixpkgs.legacyPackages.${system};
-				exe = pkgs.hostPlatform.extensions.executable;
+				exe = pkgs.stdenv.hostPlatform.extensions.executable;
 			in
 			{
 				ps3netsrv = {
@@ -46,10 +61,16 @@
 					program = "${ps3netsrv}/bin/ps3netsrv${exe}";
 					meta.description = "ps3netsrv";
 				};
+				ps3mkiso = {
+					type = "app";
+					program = "${ps3mkiso}/bin/ps3mkiso${exe}";
+					meta.description = "ps3mkiso";
+				};
 			});
 
 		overlays.default = final: prev: {
 			ps3netsrv = ps3netsrv-pkg final;
+			ps3mkiso = ps3mkiso-pkg final;
 		};
 
 		nixosModules.default = { config, lib, pkgs, ... }:
